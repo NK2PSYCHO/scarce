@@ -211,6 +211,18 @@ export interface UpdateCairnMessage {
   update: CairnUpdate;
 }
 
+/**
+ * Webview to extension: the user clicked Delete on a Cairn. The extension asks
+ * for confirmation, deletes it and pushes the refreshed view.
+ */
+export interface DeleteCairnMessage {
+  type: 'deleteCairn';
+  /**
+   * Id of the Cairn to delete.
+   */
+  id: string;
+}
+
 /** Any message the extension can send to the webview. */
 export type ExtensionToWebviewMessage =
   | ShowFormMessage
@@ -226,4 +238,5 @@ export type WebviewToExtensionMessage =
   | ReadyMessage
   | ChangeRootMessage
   | NavigateToCairnMessage
-  | UpdateCairnMessage;
+  | UpdateCairnMessage
+  | DeleteCairnMessage;

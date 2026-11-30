@@ -29,6 +29,7 @@ function fakeStore(failWith?: Error): FakeStore {
   const store: CairnStore = {
     list: () => Promise.resolve([]),
     update: () => Promise.reject(new Error('not used')),
+    delete: () => Promise.reject(new Error('not used')),
     add(input: CairnInput): Promise<Cairn> {
       calls.push(input);
       if (failWith) {

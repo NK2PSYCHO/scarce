@@ -29,6 +29,8 @@ export interface ExtensionClient {
   navigateToCairn(id: string): void;
   /** Asks the extension to save the edited comment and severity of a Cairn. */
   updateCairn(id: string, update: CairnUpdate): void;
+  /** Asks the extension to delete a Cairn after the user confirms. */
+  deleteCairn(id: string): void;
 }
 
 /**
@@ -56,6 +58,9 @@ export function createExtensionClient(api: VsCodeApi): ExtensionClient {
     },
     updateCairn(id: string, update: CairnUpdate) {
       api.postMessage({ type: 'updateCairn', id, update });
+    },
+    deleteCairn(id: string) {
+      api.postMessage({ type: 'deleteCairn', id });
     },
   };
 }

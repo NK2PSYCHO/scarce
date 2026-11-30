@@ -19,12 +19,26 @@ import type { RootMemory } from './rootMemory';
 import { absolutePathOf, buildScopeView, isInsideAnyFolder, type ScopeInput } from './scope';
 import type { Cairn } from '../models/cairn';
 import { navigateToCairn } from './navigateToCairn';
+import { deleteCairnFlow } from './deleteCairn';
 
 /** Reports the workspace folders and active file as they are right now. */
 export type ScopeSource = () => ScopeInput;
 
 /** Opens a Cairn's repo in a new window and arranges for the jump to happen there. */
 export type OpenInNewWindow = (cairn: Cairn) => Promise<void>;
+
+/** Asks the user to confirm deleting a Cairn; resolves `true` only if they agree. */
+export type ConfirmDelete = (cairn: Cairn) => Promise<boolean>;
+
+/** Native modal confirmation shown before a Cairn is deleted. */
+const confirmDeleteWithModal: ConfirmDelete = async (cairn) => {
+  const choice = await vscode.window.showWarningMessage(
+    `Delete the cairn in ${cairn.filePath}?`,
+    { modal: true, detail: 'This cannot be undone.' },
+    'Delete',
+  );
+  return choice === 'Delete';
+};
 
 /**
  * Webview view provider for the Scarce sidebar. Owns the webview lifecycle,
@@ -56,6 +70,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private refreshSeq = 0;
   /** Used for Cairns outside every open workspace folder (the global view). */
   private readonly openInNewWindow: OpenInNewWindow | undefined;
+  /** Asks the user before a Cairn is deleted; a native modal unless another is supplied. */
+  private readonly confirmDelete: ConfirmDelete;
 
   /**
    * Creates a new sidebar provider.
@@ -65,6 +81,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
    * @param rootMemory - Optional memory of the root chosen per workspace folder.
    * @param scopeSource - Optional reader of the workspace folders and active file.
    * @param openInNewWindow - Optional handoff for Cairns outside the open workspace folders.
+   * @param confirmDelete - Optional confirmation before a Cairn is deleted; defaults to a native modal.
    */
   constructor(
     extensionUri: vscode.Uri,
@@ -72,12 +89,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     rootMemory?: RootMemory,
     scopeSource?: ScopeSource,
     openInNewWindow?: OpenInNewWindow,
+    confirmDelete?: ConfirmDelete,
   ) {
     this.extensionUri = extensionUri;
     this.store = store;
     this.rootMemory = rootMemory;
     this.scopeSource = scopeSource;
     this.openInNewWindow = openInNewWindow;
+    this.confirmDelete = confirmDelete ?? confirmDeleteWithModal;
   }
 
   /**
@@ -134,6 +153,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       await this.handleNavigate(message.id);
       return;
     }
+    if (message.type === 'deleteCairn') {
+      await this.handleDelete(message.id);
+      return;
+    }
     const result = await handleWebviewMessage(message, this.store);
     if (result?.ok === true || message.type === 'cancel') {
       await this.refresh();
@@ -141,6 +164,23 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (result !== undefined) {
       await this.view?.webview.postMessage(result);
     }
+  }
+
+  /**
+   * Deletes a Cairn after the user confirms in a native modal, then refreshes
+   * the view. Problems are shown as a warning toast.
+   *
+   * @param id - Id of the Cairn the user wants to delete.
+   */
+  private async handleDelete(id: string): Promise<void> {
+    await deleteCairnFlow(id, {
+      store: this.store,
+      confirm: this.confirmDelete,
+      warn: (text) => {
+        void vscode.window.showWarningMessage(text);
+      },
+    });
+    await this.refresh();
   }
 
   /**

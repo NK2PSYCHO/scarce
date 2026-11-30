@@ -436,3 +436,69 @@ suite('SidebarProvider navigateToCairn routing', () => {
     assert.deepStrictEqual(handedOff, []);
   });
 });
+
+suite('SidebarProvider deleteCairn', () => {
+  const CAIRN = {
+    id: '1',
+    rootPath: '/repo',
+    filePath: 'a.ts',
+    codeSnippet: 'x',
+    lineRange: [0, 0] as [number, number],
+    comment: 'c',
+    severity: 'normal' as const,
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  function deleteSetup(confirm: boolean) {
+    const deleted: string[] = [];
+    const confirmed: string[] = [];
+    let cairns = [CAIRN];
+    const store = {
+      list: () => Promise.resolve(cairns),
+      delete: (id: string) => {
+        deleted.push(id);
+        cairns = [];
+        return Promise.resolve(CAIRN);
+      },
+    } as unknown as CairnStore;
+    const provider = new SidebarProvider(
+      vscode.Uri.file('/ext'),
+      store,
+      undefined,
+      () => ({ workspaceFolders: ['/repo'], activeFile: undefined }),
+      undefined,
+      (cairn) => {
+        confirmed.push(cairn.id);
+        return Promise.resolve(confirm);
+      },
+    );
+    const fake = fakeView();
+    provider.resolveWebviewView(fake.view);
+    fake.receive({ type: 'ready' });
+    return { fake, deleted, confirmed };
+  }
+
+  test('a confirmed delete removes the cairn and pushes the refreshed view', async () => {
+    const { fake, deleted, confirmed } = deleteSetup(true);
+    await settle();
+    fake.receive({ type: 'deleteCairn', id: '1' });
+    await settle();
+    assert.deepStrictEqual(confirmed, ['1']);
+    assert.deepStrictEqual(deleted, ['1']);
+    assert.deepStrictEqual(fake.posted[fake.posted.length - 1], {
+      type: 'cairnsChanged',
+      view: { kind: 'repo', files: [] },
+    });
+  });
+
+  test('a declined delete leaves the cairn in place', async () => {
+    const { fake, deleted, confirmed } = deleteSetup(false);
+    await settle();
+    fake.receive({ type: 'deleteCairn', id: '1' });
+    await settle();
+    assert.deepStrictEqual(confirmed, ['1']);
+    assert.deepStrictEqual(deleted, []);
+    const last = fake.posted[fake.posted.length - 1] as { view: { files: unknown[] } };
+    assert.strictEqual(last.view.files.length, 1);
+  });
+});

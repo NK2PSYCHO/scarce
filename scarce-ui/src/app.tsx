@@ -132,16 +132,28 @@ export default function App({ client }: AppProps) {
               client.navigateToCairn(cairn.id);
             }}
             renderActions={(cairn) => (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  setError(null);
-                  setEditing(cairn);
-                }}
-              >
-                Edit
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setError(null);
+                    setEditing(cairn);
+                  }}
+                >
+                  Edit
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => {
+                    client.deleteCairn(cairn.id);
+                  }}
+                >
+                  Delete
+                </Button>
+              </>
             )}
           />
         )}

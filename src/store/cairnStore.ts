@@ -55,6 +55,15 @@ export interface CairnStore {
    * @throws CairnNotFoundError if no cairn has this id.
    */
   update(id: string, patch: CairnPatch): Promise<Cairn>;
+
+  /**
+   * Removes one stored cairn in a single write.
+   *
+   * @param id - Id of the cairn to remove.
+   * @returns The cairn that was removed.
+   * @throws CairnNotFoundError if no cairn has this id.
+   */
+  delete(id: string): Promise<Cairn>;
 }
 
 /**
@@ -115,6 +124,18 @@ export class FileCairnStore implements CairnStore {
    */
   update(id: string, patch: CairnPatch): Promise<Cairn> {
     return this.enqueue(() => this.applyPatch(id, patch));
+  }
+
+  /**
+   * Removes one cairn. Runs through the same queue as the other operations.
+   *
+   * @param id - Id of the cairn to remove.
+   * @returns The cairn that was removed.
+   * @throws CairnNotFoundError if no cairn has this id.
+   * @throws CorruptCairnFileError if the file cannot be parsed.
+   */
+  delete(id: string): Promise<Cairn> {
+    return this.enqueue(() => this.remove(id));
   }
 
   /**
@@ -184,6 +205,24 @@ export class FileCairnStore implements CairnStore {
     next[index] = updated;
     await this.persist(next);
     return updated;
+  }
+
+  /**
+   * Performs one removal in a single write. Must only be called through the queue.
+   *
+   * @param id - Id of the cairn to remove.
+   * @returns The cairn that was removed.
+   * @throws CairnNotFoundError if no cairn has this id.
+   */
+  private async remove(id: string): Promise<Cairn> {
+    const cairns = await this.readAll();
+    const index = cairns.findIndex((c) => c.id === id);
+    const removed = cairns[index];
+    if (removed === undefined) {
+      throw new CairnNotFoundError(id);
+    }
+    await this.persist(cairns.filter((_, i) => i !== index));
+    return removed;
   }
 
   /**
