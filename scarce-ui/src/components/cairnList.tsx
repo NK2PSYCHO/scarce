@@ -28,6 +28,11 @@ export interface CairnListProps {
   renderActions?: (cairn: Cairn) => ReactNode;
 
   /**
+   * Keep the given order instead of sorting by severity. Defaults to `false`.
+   */
+  keepOrder?: boolean;
+
+  /**
    * Optional extra class names merged onto the list.
    */
   className?: string;
@@ -50,7 +55,13 @@ const SEVERITY_RANK: Record<CairnSeverity, number> = {
  * @param props - See {@link CairnListProps}.
  * @returns The rendered list, or the empty-state message.
  */
-export function CairnList({ cairns, onNavigate, renderActions, className }: CairnListProps) {
+export function CairnList({
+  cairns,
+  onNavigate,
+  renderActions,
+  keepOrder = false,
+  className,
+}: CairnListProps) {
   if (cairns.length === 0) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -59,7 +70,9 @@ export function CairnList({ cairns, onNavigate, renderActions, className }: Cair
     );
   }
 
-  const sorted = [...cairns].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  const sorted = keepOrder
+    ? cairns
+    : [...cairns].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
 
   return (
     <ul aria-label="Cairns" className={cn('flex flex-col gap-2', className)}>

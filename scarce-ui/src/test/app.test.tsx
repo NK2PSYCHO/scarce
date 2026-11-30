@@ -38,6 +38,7 @@ function setup() {
     navigateToCairn: vi.fn(),
     updateCairn: vi.fn(),
     deleteCairn: vi.fn(),
+    resolveCairn: vi.fn(),
   };
   render(<App client={client} />);
   return { saveCairn, cancel, ready, changeRoot };

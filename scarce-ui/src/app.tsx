@@ -131,18 +131,8 @@ export default function App({ client }: AppProps) {
             onNavigate={(cairn) => {
               client.navigateToCairn(cairn.id);
             }}
-            renderActions={(cairn) => (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    setError(null);
-                    setEditing(cairn);
-                  }}
-                >
-                  Edit
-                </Button>
+            renderActions={(cairn, placement) =>
+              placement === 'resolved' ? (
                 <Button
                   type="button"
                   size="sm"
@@ -151,10 +141,44 @@ export default function App({ client }: AppProps) {
                     client.deleteCairn(cairn.id);
                   }}
                 >
-                  Delete
+                  Remove
                 </Button>
-              </>
-            )}
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setError(null);
+                      setEditing(cairn);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  {placement === 'this-file' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        client.resolveCairn(cairn.id);
+                      }}
+                    >
+                      Resolve
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => {
+                      client.deleteCairn(cairn.id);
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </>
+              )
+            }
           />
         )}
       </div>

@@ -20,6 +20,7 @@ import { absolutePathOf, buildScopeView, isInsideAnyFolder, type ScopeInput } fr
 import type { Cairn } from '../models/cairn';
 import { navigateToCairn } from './navigateToCairn';
 import { deleteCairnFlow } from './deleteCairn';
+import { resolveCairnFlow } from './resolveCairn';
 
 /** Reports the workspace folders and active file as they are right now. */
 export type ScopeSource = () => ScopeInput;
@@ -157,6 +158,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       await this.handleDelete(message.id);
       return;
     }
+    if (message.type === 'resolveCairn') {
+      await this.handleResolve(message.id);
+      return;
+    }
     const result = await handleWebviewMessage(message, this.store);
     if (result?.ok === true || message.type === 'cancel') {
       await this.refresh();
@@ -164,6 +169,23 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (result !== undefined) {
       await this.view?.webview.postMessage(result);
     }
+  }
+
+  /**
+   * Marks a Cairn resolved, then refreshes the view. Problems are shown as a
+   * warning toast.
+   *
+   * @param id - Id of the Cairn the user wants to resolve.
+   */
+  private async handleResolve(id: string): Promise<void> {
+    await resolveCairnFlow(id, {
+      store: this.store,
+      now: () => new Date(),
+      warn: (text) => {
+        void vscode.window.showWarningMessage(text);
+      },
+    });
+    await this.refresh();
   }
 
   /**

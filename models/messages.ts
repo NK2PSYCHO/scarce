@@ -223,6 +223,18 @@ export interface DeleteCairnMessage {
   id: string;
 }
 
+/**
+ * Webview to extension: the user clicked Resolve on an open Cairn. The extension
+ * marks it resolved (one way, no confirmation) and pushes the refreshed view.
+ */
+export interface ResolveCairnMessage {
+  type: 'resolveCairn';
+  /**
+   * Id of the Cairn to resolve.
+   */
+  id: string;
+}
+
 /** Any message the extension can send to the webview. */
 export type ExtensionToWebviewMessage =
   | ShowFormMessage
@@ -239,4 +251,5 @@ export type WebviewToExtensionMessage =
   | ChangeRootMessage
   | NavigateToCairnMessage
   | UpdateCairnMessage
-  | DeleteCairnMessage;
+  | DeleteCairnMessage
+  | ResolveCairnMessage;

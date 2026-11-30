@@ -502,3 +502,55 @@ suite('SidebarProvider deleteCairn', () => {
     assert.strictEqual(last.view.files.length, 1);
   });
 });
+
+suite('SidebarProvider resolveCairn', () => {
+  const CAIRN = {
+    id: '1',
+    rootPath: '/repo',
+    filePath: 'a.ts',
+    codeSnippet: 'x',
+    lineRange: [0, 0] as [number, number],
+    comment: 'c',
+    severity: 'normal' as const,
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  function resolveSetup(cairn: typeof CAIRN & { resolved?: boolean }) {
+    const updates: { id: string; patch: { resolved?: boolean; resolvedAt?: string } }[] = [];
+    const store = {
+      list: () => Promise.resolve([cairn]),
+      update: (id: string, patch: { resolved?: boolean; resolvedAt?: string }) => {
+        updates.push({ id, patch });
+        return Promise.resolve(cairn);
+      },
+    } as unknown as CairnStore;
+    const provider = new SidebarProvider(vscode.Uri.file('/ext'), store, undefined, () => ({
+      workspaceFolders: ['/repo'],
+      activeFile: undefined,
+    }));
+    const fake = fakeView();
+    provider.resolveWebviewView(fake.view);
+    fake.receive({ type: 'ready' });
+    return { fake, updates };
+  }
+
+  test('resolve patches resolved and resolvedAt, then refreshes', async () => {
+    const { fake, updates } = resolveSetup(CAIRN);
+    await settle();
+    fake.receive({ type: 'resolveCairn', id: '1' });
+    await settle();
+    assert.strictEqual(updates.length, 1);
+    assert.strictEqual(updates[0]?.id, '1');
+    assert.strictEqual(updates[0]?.patch.resolved, true);
+    assert.match(updates[0]?.patch.resolvedAt ?? '', /^\d{4}-\d{2}-\d{2}T.*Z$/);
+    assert.strictEqual(fake.posted.length, 2);
+  });
+
+  test('an already resolved cairn is not written again', async () => {
+    const { fake, updates } = resolveSetup({ ...CAIRN, resolved: true });
+    await settle();
+    fake.receive({ type: 'resolveCairn', id: '1' });
+    await settle();
+    assert.deepStrictEqual(updates, []);
+  });
+});

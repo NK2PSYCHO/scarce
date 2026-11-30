@@ -31,6 +31,8 @@ export interface ExtensionClient {
   updateCairn(id: string, update: CairnUpdate): void;
   /** Asks the extension to delete a Cairn after the user confirms. */
   deleteCairn(id: string): void;
+  /** Asks the extension to mark a Cairn resolved. */
+  resolveCairn(id: string): void;
 }
 
 /**
@@ -61,6 +63,9 @@ export function createExtensionClient(api: VsCodeApi): ExtensionClient {
     },
     deleteCairn(id: string) {
       api.postMessage({ type: 'deleteCairn', id });
+    },
+    resolveCairn(id: string) {
+      api.postMessage({ type: 'resolveCairn', id });
     },
   };
 }

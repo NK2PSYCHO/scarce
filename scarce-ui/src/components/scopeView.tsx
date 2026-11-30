@@ -12,8 +12,29 @@ import { CairnList } from '@/components/cairnList';
 import { CollapsibleSection } from '@/components/collapsibleSection';
 import { cn } from '@/lib/utils';
 
-/** Per-card actions (Edit now; Delete and Resolve later), shared by every list in the view. */
-const ActionsContext = createContext<((cairn: Cairn) => ReactNode) | undefined>(undefined);
+/**
+ * Where a card is shown, so its actions can differ: an open Cairn in the
+ * "This file" tab can be resolved, a resolved one can only be removed, and any
+ * other (repo and global views, the Repo tab) can be edited and deleted.
+ */
+export type CardPlacement = 'this-file' | 'resolved' | 'elsewhere';
+
+/** Builds the buttons for one card, given where it is shown. */
+export type RenderActions = (cairn: Cairn, placement: CardPlacement) => ReactNode;
+
+/** Per-card actions, shared by every list in the view. */
+const ActionsContext = createContext<RenderActions | undefined>(undefined);
+
+/**
+ * Binds the shared card actions to one placement.
+ *
+ * @param placement - Where the cards of the calling list are shown.
+ * @returns A one-argument factory for {@link CairnList}, or `undefined` without actions.
+ */
+function useCardActions(placement: CardPlacement): ((cairn: Cairn) => ReactNode) | undefined {
+  const renderActions = useContext(ActionsContext);
+  return renderActions === undefined ? undefined : (cairn) => renderActions(cairn, placement);
+}
 
 /**
  * Props for the ScopeViewPanel component.
@@ -30,9 +51,9 @@ export interface ScopeViewPanelProps {
   onNavigate: (cairn: Cairn) => void;
 
   /**
-   * Optional buttons rendered on every Cairn card.
+   * Optional buttons rendered on every Cairn card; told where the card is shown.
    */
-  renderActions?: (cairn: Cairn) => ReactNode;
+  renderActions?: RenderActions;
 }
 
 const SEVERITY_LABEL: Record<CairnSeverity, string> = {
@@ -58,17 +79,19 @@ function EmptyHint({ children }: { children: ReactNode }) {
 /**
  * One expanded section per severity, each with its Cairns.
  *
- * @param props - Severity groups and the navigate callback.
+ * @param props - Severity groups, the navigate callback and where the cards are shown.
  * @returns The rendered sections.
  */
 function SeveritySections({
   groups,
   onNavigate,
+  placement = 'elsewhere',
 }: {
   groups: SeverityGroup[];
   onNavigate: (cairn: Cairn) => void;
+  placement?: CardPlacement;
 }) {
-  const renderActions = useContext(ActionsContext);
+  const actions = useCardActions(placement);
   return (
     <>
       {groups.map((group) => (
@@ -77,7 +100,7 @@ function SeveritySections({
           title={SEVERITY_LABEL[group.severity]}
           count={group.cairns.length}
         >
-          <CairnList cairns={group.cairns} onNavigate={onNavigate} renderActions={renderActions} />
+          <CairnList cairns={group.cairns} onNavigate={onNavigate} renderActions={actions} />
         </CollapsibleSection>
       ))}
     </>
@@ -129,7 +152,7 @@ function RepoSections({
   groups: RepoGroup[];
   onNavigate: (cairn: Cairn) => void;
 }) {
-  const renderActions = useContext(ActionsContext);
+  const actions = useCardActions('elsewhere');
   if (groups.length === 0) {
     return <EmptyHint>No cairns yet. Select some code and run &quot;Add as Cairn&quot;.</EmptyHint>;
   }
@@ -143,10 +166,38 @@ function RepoSections({
           count={group.cairns.length}
           defaultOpen={false}
         >
-          <CairnList cairns={group.cairns} onNavigate={onNavigate} renderActions={renderActions} />
+          <CairnList cairns={group.cairns} onNavigate={onNavigate} renderActions={actions} />
         </CollapsibleSection>
       ))}
     </>
+  );
+}
+
+/**
+ * The Resolved section of the "This file" tab: resolved Cairns of the active
+ * file, newest first, in the order the extension sent them.
+ *
+ * @param props - The resolved Cairns and the navigate callback.
+ * @returns The rendered section.
+ */
+function ResolvedSection({
+  cairns,
+  onNavigate,
+}: {
+  cairns: Cairn[];
+  onNavigate: (cairn: Cairn) => void;
+}) {
+  const actions = useCardActions('resolved');
+  return (
+    <CollapsibleSection title="Resolved" count={cairns.length}>
+      <CairnList
+        cairns={cairns}
+        onNavigate={onNavigate}
+        renderActions={actions}
+        keepOrder
+        className="opacity-70"
+      />
+    </CollapsibleSection>
   );
 }
 
@@ -159,7 +210,8 @@ const TABS: { id: FileTab; label: string }[] = [
 
 /**
  * The "This file" and "Repo" tabs. "This file" is the default; the selected
- * tab is kept only while this view stays mounted.
+ * tab is kept only while this view stays mounted. Only "This file" shows the
+ * Resolved section, and only its open Cairns can be resolved.
  *
  * @param props - The file view and the navigate callback.
  * @returns The tab bar and the selected tab's content.
@@ -206,10 +258,17 @@ function FileScope({
       >
         {tab === 'repo' ? (
           <FileSections files={view.repo} onNavigate={onNavigate} />
-        ) : view.file.length === 0 ? (
-          <EmptyHint>No open cairns in this file.</EmptyHint>
         ) : (
-          <SeveritySections groups={view.file} onNavigate={onNavigate} />
+          <>
+            {view.file.length === 0 ? (
+              <EmptyHint>No open cairns in this file.</EmptyHint>
+            ) : (
+              <SeveritySections groups={view.file} onNavigate={onNavigate} placement="this-file" />
+            )}
+            {view.resolved.length > 0 && (
+              <ResolvedSection cairns={view.resolved} onNavigate={onNavigate} />
+            )}
+          </>
         )}
       </div>
     </div>

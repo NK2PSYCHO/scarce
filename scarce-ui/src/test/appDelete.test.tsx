@@ -44,6 +44,7 @@ function setup() {
     navigateToCairn: vi.fn(),
     updateCairn: vi.fn(),
     deleteCairn: vi.fn(),
+    resolveCairn: vi.fn(),
   } satisfies ExtensionClient;
   render(<App client={client} />);
   post(VIEW);
