@@ -30,14 +30,16 @@ imperative mood and keep the subject under 72 characters, for example:
 
 ## Code standards
 
-- TypeScript is strict; do not use `any` or disable lint rules without a
-  comment explaining why.
+- TypeScript is strict, including `noUncheckedIndexedAccess` and
+  `exactOptionalPropertyTypes`. Avoid `any`, unnecessary type assertions, and
+  disabling lint rules; explain any required exception in a comment.
 - Exported symbols have TSDoc comments (enforced by `eslint-plugin-tsdoc`).
 - Keep VS Code API usage at the edges (`extension.ts`, `sidebarProvider.ts`) and
   logic in plain functions that can be tested without the editor.
 - Types shared by the extension and UI go in `models/`; never duplicate them.
-- Formatting is Prettier and linting is ESLint. A pre-commit hook (Husky and
-  lint-staged) runs both on staged files.
+- Formatting is Prettier and linting is ESLint. The Husky pre-commit
+  hook runs `lint-staged`: staged TypeScript files are linted and formatted;
+  staged Markdown and supported configuration files are formatted.
 
 ## Testing
 
@@ -55,6 +57,20 @@ Manual tests live in [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md). Each test
 has an ID, preconditions, numbered steps, and an expected result. When you
 change behaviour covered by a test, update it and its "Last verified" line.
 Cite failures as "fails MT-05 step 3" in bug reports.
+
+## Documentation
+
+Keep documentation aligned with shipped behaviour:
+
+- `docs/ALPHA.md` describes the alpha feature scope.
+- `README.md` describes user-facing features and usage.
+- `docs/MANUAL_TESTING.md` covers observable workflows and regression cases.
+- `CHANGELOG.md` records user-visible changes under `[Unreleased]`.
+
+When behaviour changes, update the relevant documents in the same change.
+Only mark a manual test's "Last verified" line after running it in the
+Extension Development Host; automated checks do not count as manual
+verification.
 
 ## Reporting bugs and requesting features
 
