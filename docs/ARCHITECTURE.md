@@ -4,38 +4,48 @@
 
 Scarce has two halves that talk through `postMessage`:
 
-- **Extension host** (`src/`, Node, bundled with esbuild): registers the
-  command, owns persistence, opens editors.
-- **Webview UI** (`scarce-ui/`, React + Vite, pnpm workspace package): renders
-  the sidebar. It holds no persistent state; the extension is the source of
-  truth.
+- **Extension host** (`src/`, Node, bundled with esbuild): registers the command, owns persistence,
+  decides what the sidebar shows, opens editors and windows.
+- **Webview UI** (`scarce-ui/`, React + Vite, pnpm workspace package): renders the sidebar. It holds
+  no persistent state; the extension is the source of truth.
 
-Shared types live in `models/` and are imported by both halves, so the message
-protocol is type-checked on both sides.
+Shared types live in `models/` and are imported by both halves, so the message protocol is
+type-checked on both sides.
 
+```text
 Editor selection
-| scarce.addAsCairn
-v
+      | scarce.addAsCairn
+      v
 extension.ts --captureSelection--> SidebarProvider --postMessage--> React app
-^ | |
-| v |
-CairnStore (JSON file) <--messages--+
+                                     |        ^                        |
+                                     |        +-- cairnsChanged -------+
+                                     v            (ScopeView)         |
+                              CairnStore (cairns.json) <---- messages-+
+```
 
 ## Module map
 
-| Path                                                        | Responsibility                                             |
-| ----------------------------------------------------------- | ---------------------------------------------------------- |
-| `src/extension.ts`                                          | Activation, command registration, dependency wiring        |
-| `src/sidebarProvider.ts`                                    | Webview lifecycle, message relay, draft delivery           |
-| `src/handleWebviewMessage.ts`                               | Maps webview messages to store operations (pure, testable) |
-| `src/store/cairnStore.ts`                                   | `CairnStore` contract and `FileCairnStore`                 |
-| `src/store/parseCairns.ts`                                  | Parse and validate the persisted file                      |
-| `src/captureSelection.ts`                                   | Editor selection to `CairnDraft`                           |
-| `src/relativePath.ts`                                       | Root-relative, forward-slash paths                         |
-| `src/pickRoot.ts`, `src/changeRoot.ts`, `src/rootMemory.ts` | Root-folder choice and memory                              |
-| `models/cairn.ts`                                           | `Cairn`, `CairnSeverity`                                   |
-| `models/messages.ts`                                        | All extension/webview message types                        |
-| `scarce-ui/src/app.tsx`                                     | Root component and view switching (list or form)           |
+| Path                                                         | Responsibility                                                          |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `src/extension.ts`                                           | Activation, command registration, event wiring, dependency wiring       |
+| `src/sidebarProvider.ts`                                     | Webview lifecycle, message relay, refresh, draft delivery               |
+| `src/handleWebviewMessage.ts`                                | Maps `saveCairn` and `updateCairn` to store operations (pure)           |
+| `src/deleteCairn.ts`, `src/resolveCairn.ts`                  | Delete and resolve flows with injected dependencies (pure, testable)    |
+| `src/scope.ts`                                               | Scope selection, grouping and ordering of cairns (pure, no VS Code API) |
+| `src/navigateToCairn.ts`                                     | Opens a cairn's file and selects its lines                              |
+| `src/pendingNavigation.ts`                                   | Cross-window handoff for cairns outside the open workspace              |
+| `src/store/cairnStore.ts`                                    | `CairnStore` contract and `FileCairnStore`                              |
+| `src/store/parseCairns.ts`, `src/store/errors.ts`            | Parse and validate the persisted file; store errors                     |
+| `src/captureSelection.ts`                                    | Editor selection to `CairnDraft`                                        |
+| `src/relativePath.ts`                                        | Root-relative, forward-slash paths                                      |
+| `src/pickRoot.ts`, `src/changeRoot.ts`, `src/rootMemory.ts`  | Root-folder choice and memory                                           |
+| `models/cairn.ts`                                            | `Cairn`, `CairnSeverity`                                                |
+| `models/scope.ts`                                            | `ScopeView` and the group types the sidebar renders                     |
+| `models/messages.ts`                                         | All extension/webview message types                                     |
+| `scarce-ui/src/app.tsx`                                      | Root component: add form, edit form or scope view                       |
+| `scarce-ui/src/components/scopeView.tsx`                     | Renders a `ScopeView`: tabs, groups, per-card actions                   |
+| `scarce-ui/src/components/cairnCard.tsx`, `snippetBlock.tsx` | One cairn card and its expandable snippet                               |
+| `scarce-ui/src/components/cairnForm.tsx`                     | The one form used for add and edit                                      |
 
 ## Data model
 
@@ -48,7 +58,8 @@ interface Cairn {
   lineRange: [number, number]; // 0-indexed, inclusive; the UI shows +1
   comment: string; // required, trimmed
   severity: 'normal' | 'high' | 'critical';
-  resolved: boolean; // Alpha addition; absent in older files = false
+  resolved?: boolean; // absent means false; one-way, never set back
+  resolvedAt?: string; // ISO 8601 UTC; present only when resolved
 }
 ```
 
@@ -56,17 +67,16 @@ Rules:
 
 - Line numbers are **0-indexed in data**, 1-indexed only at the display layer.
 - `filePath` always uses `/`, regardless of OS.
-- Nothing is ever removed automatically. Only an explicit user delete removes
-  a cairn.
+- Nothing is ever removed automatically. Only an explicit user delete removes a cairn.
+- Resolving is not deleting: a resolved cairn stays in the file until the user removes it.
 
 ## Storage
 
 **Decision:** one JSON file, `cairns.json`, in `context.globalStorageUri`.
 
-Why not `workspaceState`: cairns must be visible across workspaces so the
-sidebar can show "all of the user's cairns" when no repo is open (feature #13).
-Why not a file in the repo: personal cairns must not touch the repository;
-that is what global cairns (v0.3) are for.
+Why not `workspaceState`: cairns must be visible across workspaces so the sidebar can show every
+open cairn when no workspace is open. Why not a file in the repo: personal cairns must not touch
+the repository; that is what global cairns (v0.3) are for.
 
 Format:
 
@@ -74,102 +84,229 @@ Format:
 { "version": 1, "cairns": [{ "id": "...", "...": "..." }] }
 ```
 
-- Writes go to `cairns.json.tmp` and are renamed over the target, so a crash
-  cannot leave a partial file.
-- All mutations run through a single in-process queue so overlapping saves
-  cannot lose records.
-- A missing file is an empty store. An unparseable file raises
-  `CorruptCairnFileError`; the file is **left untouched** and the error is
-  surfaced to the user. It is never silently overwritten.
-- `resolved` is optional on read (defaults to `false`), so the file `version`
-  stays `1` during alpha. Any breaking shape change bumps `version`.
+- Writes go to `cairns.json.tmp` and are renamed over the target, so a crash cannot leave a partial
+  file.
+- Every operation (`add`, `list`, `update`, `delete`) runs through a single in-process queue, so
+  overlapping calls in one window cannot lose records and a `list` sees every earlier call's
+  result. The queue is per process; see [Known limitations](#known-limitations).
+- A missing file is an empty store. An unparseable file or a malformed record raises
+  `CorruptCairnFileError`; the file is **left untouched** and the error is shown to the user. It is
+  never silently overwritten.
+- Records are returned as stored, so unknown extra fields survive a rewrite.
+- `resolved` and `resolvedAt` are optional on read, so the file `version` stays `1`. Any breaking
+  shape change bumps `version`.
 
-### Store contract (alpha)
+### Store contract
 
 ```ts
+type CairnPatch = Partial<Pick<Cairn, 'comment' | 'severity' | 'resolved' | 'resolvedAt'>>;
+
 interface CairnStore {
-  list(): Promise<Cairn[]>;
   add(input: CairnInput): Promise<Cairn>;
-  update(
-    id: string,
-    patch: { comment?: string; severity?: CairnSeverity; resolved?: boolean },
-  ): Promise<Cairn>;
-  delete(id: string): Promise<void>;
+  list(): Promise<Cairn[]>; // everything, resolved included, in storage order
+  update(id: string, patch: CairnPatch): Promise<Cairn>; // one write; returns the updated cairn
+  delete(id: string): Promise<Cairn>; // one write; returns the removed cairn
 }
 ```
 
-`update` and `delete` on an unknown id throw `CairnNotFoundError`.
-Only `comment`, `severity` and `resolved` are patchable in alpha; `id`,
-location and snippet are immutable.
+`update` and `delete` on an unknown id throw `CairnNotFoundError` (for example, when the cairn was
+deleted from another window). `id`, location and snippet are immutable. Scope filtering is the
+caller's job: the store never filters.
+
+## Scoping
+
+The extension decides what the sidebar shows and sends it as one pre-built `ScopeView`. The UI
+never filters or groups on its own. All of the logic is in `src/scope.ts` and takes the workspace
+folders and the active file as plain arguments, so it is tested without the editor.
+
+| `kind`   | When                             | Content                                                                    |
+| -------- | -------------------------------- | -------------------------------------------------------------------------- |
+| `global` | No workspace folder is open      | Every open cairn, grouped by stored `rootPath` (repo), flat inside a group |
+| `repo`   | Workspace open, no file active   | Open cairns inside the workspace folders, grouped by file, then severity   |
+| `file`   | Workspace open, a `file:` active | `file` (open cairns of the file, by severity), `resolved`, and `repo`      |
+
+```ts
+type ScopeView = GlobalScopeView | RepoScopeView | FileScopeView; // models/scope.ts
+```
+
+Rules:
+
+- **Active file.** `activeFileOf` counts only a plain text editor with the `file:` scheme that is
+  not a diff. Untitled buffers, the Output panel, diff editors, Settings and the Welcome page mean
+  "no file", so the repo view is shown.
+- **Resolved cairns** appear only in the `resolved` list of the `file` view, most recently resolved
+  first. The repo and global views never contain them.
+- **Workspace membership.** A cairn is "in the repo" when its absolute path (`rootPath` joined with
+  `filePath`) is strictly inside a workspace folder. Paths are compared case-insensitively on
+  Windows.
+- **Order.** Severity (critical, high, normal), then file path, then start line, then end line.
+  Strings compare by code unit, so ordering does not depend on the locale.
+- Empty groups are never sent.
+
+**When the view is rebuilt.** The provider re-reads the store and posts a fresh `cairnsChanged`
+when the webview signals `ready`, when it becomes visible, after every mutation, and on these
+editor events: active editor change, tab change, workspace folder change and window focus. A
+counter drops the result of a slow, older refresh so it can never overwrite a newer one.
 
 ## Message protocol
 
-All messages are discriminated unions on `type`, defined in
-`models/messages.ts`.
+All messages are discriminated unions on `type`, defined in `models/messages.ts`.
 
 **Webview to extension**
 
-| `type`            | Payload       | Effect                                         |
-| ----------------- | ------------- | ---------------------------------------------- |
-| `ready`           | none          | Extension flushes pending draft and sends list |
-| `saveCairn`       | `input`       | Create a cairn                                 |
-| `updateCairn`     | `id`, `patch` | Edit comment/severity, or toggle `resolved`    |
-| `deleteCairn`     | `id`          | Confirm in a native dialog, then delete        |
-| `editCairn`       | `id`          | Ask extension to show the edit form            |
-| `navigateToCairn` | `id`          | Open the file and select the lines             |
-| `changeRoot`      | none          | Pick a different root (add form only)          |
-| `cancel`          | none          | Close the form                                 |
+| `type`            | Payload        | Effect                                                             |
+| ----------------- | -------------- | ------------------------------------------------------------------ |
+| `ready`           | none           | Extension delivers a pending draft and sends the current view      |
+| `saveCairn`       | `input`        | Create a cairn; answered by `saveResult`                           |
+| `updateCairn`     | `id`, `update` | Change comment and severity; answered by `saveResult`              |
+| `deleteCairn`     | `id`           | Confirm in a native modal, then delete; the view refreshes         |
+| `resolveCairn`    | `id`           | Mark resolved, no prompt; the view refreshes                       |
+| `navigateToCairn` | `id`           | Open the file and select the lines (or hand off to another window) |
+| `changeRoot`      | none           | Pick a different root (add form only)                              |
+| `cancel`          | none           | Close the form; the view refreshes                                 |
 
 **Extension to webview**
 
-| `type`             | Payload                         | Effect                                                   |
-| ------------------ | ------------------------------- | -------------------------------------------------------- |
-| `cairnsChanged`    | `cairns: Cairn[]`               | Replace the list; sent on ready and after every mutation |
-| `showForm`         | `mode: 'add' \| 'edit'`, values | Replace the list with the form                           |
-| `saveResult`       | `ok`, optional `error`          | Result of add or update                                  |
-| `changeRootResult` | `ok`, root/path or `error`      | Result of root change                                    |
+| `type`             | Payload                    | Effect                                                    |
+| ------------------ | -------------------------- | --------------------------------------------------------- |
+| `cairnsChanged`    | `view: ScopeView`          | Replace the view; sent on ready and after every refresh   |
+| `listError`        | `error`                    | The store could not be read (for example, a corrupt file) |
+| `showForm`         | `draft: CairnDraft`        | Replace the view with the add form                        |
+| `saveResult`       | `ok`, optional `error`     | Result of add or update                                   |
+| `changeRootResult` | `ok`, root/path or `error` | Result of a root change                                   |
 
-This table is the **contract the implementation must follow**; if the
-implementation needs to deviate, update this file in the same pull request.
+This table is the **contract the implementation must follow**; if the implementation needs to
+deviate, update this file in the same pull request.
 
 Principles:
 
-- The extension is the single source of truth. After any mutation it re-sends
-  the full list (`cairnsChanged`); the UI never mutates its own copy.
-- The webview never touches the filesystem or the editor. It asks; the
-  extension acts.
-- Destructive confirmation uses a native VS Code modal
-  (`window.showWarningMessage` with `{ modal: true }`) so it works regardless of
-  webview state.
+- The extension is the single source of truth. After any mutation it re-sends the view; the UI
+  never mutates its own copy.
+- The webview never touches the filesystem or the editor. It asks; the extension acts.
+- Messages from the webview are untrusted. The extension validates the shape and looks cairns up by
+  `id` instead of trusting paths sent from the UI. `updateCairn` takes only `comment` and
+  `severity` from the message, whatever else it carries.
+- Destructive confirmation uses a native VS Code modal (`window.showWarningMessage` with
+  `{ modal: true }`) so it works regardless of webview state.
+
+## Sidebar provider
+
+`SidebarProvider` owns the webview lifecycle and relays messages. Its constructor takes the
+extension URI and the store, plus optional collaborators so tests can replace the VS Code
+dependencies:
+
+| Argument          | Purpose                                                                         |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `rootMemory`      | Remembers the root chosen with Change... per workspace folder                   |
+| `scopeSource`     | Reports the workspace folders and active file; without it, `refresh` is a no-op |
+| `openInNewWindow` | Hands a cairn outside the open workspace to a new window                        |
+| `confirmDelete`   | Asks before deleting; defaults to a native modal                                |
+
+The webview is registered with `retainContextWhenHidden`, so a half-typed form survives switching
+to another sidebar view. A draft captured before the app has mounted is held and delivered once
+the webview posts `ready`, and delivered again if VS Code reports the message was not received.
+
+### Delete and resolve flows
+
+`deleteCairnFlow` and `resolveCairnFlow` take their dependencies (store, confirmation, clock,
+warning) as arguments. Both look the cairn up first, never throw, and turn every failure into a
+warning toast; the provider refreshes the view afterwards.
+
+- **Delete** warns if the cairn is gone, asks for confirmation, then calls `store.delete`.
+- **Resolve** skips an already resolved cairn (it keeps its original `resolvedAt`), otherwise sends
+  one `store.update` patch with `resolved: true` and `resolvedAt`.
 
 ## Navigation
 
-`navigateToCairn` resolves `join(rootPath, filePath)`, opens the document, and
-selects `lineRange` (start of first line to end of last line), then reveals it
-in the centre of the editor. If the file no longer exists, the user sees an
-error message and the cairn is left untouched (drift handling arrives in v0.1).
+`navigateToCairn` resolves `join(rootPath, filePath)`, opens the document and selects `lineRange`
+(start of the first line to the end of the last line), then reveals it. The range is clamped to the
+file's current length, so a file that shrank still opens, on its last line. If the file cannot be
+opened, the user sees a warning and the cairn is left untouched (drift handling arrives in v0.1).
+
+### Cairns outside the open workspace
+
+A cairn whose file is not inside any open workspace folder (the global view) cannot be opened in
+this window. The provider calls `openInNewWindow`, which:
+
+1. checks that `rootPath` still exists (otherwise the user gets a warning),
+2. writes a **pending navigation** record, `{ id, at }`, to `globalState` under
+   `scarce.pendingNavigation`,
+3. opens `rootPath` in a new window.
+
+Every window tries to consume the record on activation and whenever it gains focus. A window acts
+on it only if the cairn's file is inside one of its own workspace folders; then it clears the record
+and navigates. Records that are malformed, older than 2 minutes or that point to a cairn that no
+longer exists are cleared. A record for a repo the window does not have is left for the window that
+does, until it expires. The extension activates on `onStartupFinished`, so the handoff works even
+when the sidebar is closed in the new window.
+
+## UI
+
+`App` shows one of three things: the add form (while a draft is active), the edit form (while a
+cairn is being edited), or the `ScopeView`. Closing a form always lands on the scope as it is at
+that moment.
+
+- **One form.** `CairnForm` is used for add and edit. For edit it is prefilled and `onChangeRoot`
+  is omitted, which hides the `Change...` button. Edit sends `updateCairn`; add sends `saveCairn`.
+- **Tabs.** In the `file` view, **This file** is the default tab and **Repo** the other. The
+  selected tab is kept while the view stays mounted, and nothing is persisted.
+- **Groups.** Repo groups (global view) start collapsed; file, severity and Resolved groups start
+  expanded. Collapse state is not saved.
+- **Per-card actions.** `ScopeViewPanel` takes a `renderActions(cairn, placement)` callback, where
+  `placement` is `'this-file'`, `'resolved'` or `'elsewhere'`. `App` uses it to give every card
+  Edit and Delete, open cards in "This file" also Resolve, and resolved cards only Remove.
+- **Order.** The extension already sorts everything. `CairnList` sorts by severity unless
+  `keepOrder` is set, which the Resolved section uses to keep newest-first.
+- **Click behavior.** Clicking the snippet (when it has more than 3 lines) expands or collapses it;
+  clicking anywhere else on the card navigates. `SnippetBlock` stops click propagation, the actions
+  slot swallows clicks so buttons never navigate, and the file name and location are a real button
+  so keyboard and assistive-technology users can navigate. This applies to resolved cards too.
 
 ## Security
 
-- The webview runs with a strict CSP: no inline scripts, per-load nonce,
-  `localResourceRoots` limited to `scarce-ui/dist`.
-- Message payloads from the webview are untrusted: the extension validates the
-  shape and looks cairns up by `id` instead of trusting paths sent from the UI.
+- The webview runs with a strict CSP: no inline scripts, per-load nonce, `localResourceRoots`
+  limited to `scarce-ui/dist`.
+- Message payloads from the webview are untrusted (see [Message protocol](#message-protocol)).
+- The cross-window handoff stores only a cairn id and a timestamp.
 - No network access and no telemetry.
 
 ## Testing strategy
 
-- **Unit (Vitest, `scarce-ui`)**: components, hooks, client.
-- **Extension host (`@vscode/test-cli`, Mocha)**: store (with an in-memory
-  `CairnFs`), message handler, sidebar provider, path logic.
-- **Manual ([MANUAL_TESTING.md](MANUAL_TESTING.md))**: what only a human sees:
-  theme, layout in a narrow sidebar, flow, real files.
+- **Unit (Vitest, `scarce-ui`)**: components, hooks, client, and App-level flows.
+- **Extension host (`@vscode/test-cli`, Mocha)**: store (with an in-memory `CairnFs`), message
+  handler, delete and resolve flows, scope logic, handoff, sidebar provider, path logic.
+- **Manual ([MANUAL_TESTING.md](MANUAL_TESTING.md))**: what only a human sees: theme, layout in a
+  narrow sidebar, flow, real files and multiple windows.
+
+## Known limitations
+
+- **Multiple windows.** Windows share one `cairns.json` but each has its own write queue. Two
+  windows saving at the same moment can overwrite each other, and concurrent edits to the same
+  cairn are last-write-wins. Delete and resolve look the cairn up and then write, which is not
+  atomic. There is no lock file. A cross-window fix is planned for v1.0.
+- **Subfolder roots.** If a cairn was saved with a subfolder as its root, the same repo can appear
+  as two groups in the global view, and clicking it opens that subfolder in a new window.
+- **Already-open repos.** Scarce always asks VS Code for a new window to open a repo outside the
+  current workspace; what VS Code does when that folder is already open elsewhere is not controlled
+  by Scarce.
+- **Tab selection.** The selected tab (This file or Repo) stays when the active file changes.
+- **No drift tracking yet.** Line ranges are stored as captured and do not follow edits to the
+  file. Navigation clamps to the file's length. Drift detection arrives in v0.1.
 
 ## Decision log
 
-| Date       | Decision                                                       |
-| ---------- | -------------------------------------------------------------- |
-| 2026-11-05 | Storage is a JSON file in global storage, not `workspaceState` |
-| 2026-11-05 | Alpha edit covers comment and severity only                    |
-| 2026-11-05 | Resolve is a reversible `resolved` flag, not deletion          |
-| 2026-11-05 | Extension re-sends the full list after every mutation          |
+| Date       | Decision                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| 2026-11-05 | Storage is a JSON file in global storage, not `workspaceState`                             |
+| 2026-11-05 | Alpha edit covers comment and severity only                                                |
+| 2026-11-05 | Resolve is a reversible `resolved` flag, not deletion (superseded below)                   |
+| 2026-11-05 | Extension re-sends the view after every mutation                                           |
+| 2026-12-02 | The extension sends one `ScopeView` instead of raw cairns; the UI never filters            |
+| 2026-12-02 | "File open" means a `file:` text editor that is not a diff (`activeFileOf`)                |
+| 2026-12-02 | The view refreshes on ready, visibility, window focus, editor, tab and folder changes      |
+| 2026-12-02 | `updateCairn` takes only comment and severity from the message                             |
+| 2026-12-02 | Navigation clamps the range to the file's length                                           |
+| 2026-12-02 | Resolve is one-way and idempotent (supersedes the reversible flag); no reopen              |
+| 2026-12-02 | Resolved cairns appear only in "This file", in an expanded Resolved section                |
+| 2026-12-02 | Cairns outside the open workspace open in a new window through a pending-navigation record |
+| 2026-12-02 | Snippet click expands; elsewhere on the card navigates; buttons never navigate             |
