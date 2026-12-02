@@ -39,7 +39,7 @@ export interface ExtensionClient {
  * Creates an extension client that wraps VS Code's postMessage API.
  *
  * @param api - VS Code webview API instance.
- * @returns An {@link ExtensionClient} that posts `saveCairn`, `cancel`, `ready`, `changeRoot` and `navigateToCairn` messages.
+ * @returns An {@link ExtensionClient} that posts `saveCairn`, `cancel`, `ready`, `changeRoot`, `navigateToCairn`, `updateCairn`, `deleteCairn` and `resolveCairn` messages.
  */
 export function createExtensionClient(api: VsCodeApi): ExtensionClient {
   return {
