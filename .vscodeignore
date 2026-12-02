@@ -28,3 +28,7 @@ scarce-ui/**
 .coderabbit.yaml
 .prettierignore
 pnpm-workspace.yaml
+docs/**
+CONTRIBUTING.md
+SECURITY.md
+cubic.yaml
