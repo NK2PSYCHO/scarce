@@ -69,10 +69,11 @@ export interface CairnStore {
 /**
  * {@link CairnStore} backed by a single JSON file. Writes go to a temporary
  * file that is renamed over the target, so a crash cannot leave a partial file.
- * Calls to {@link FileCairnStore.add} and {@link FileCairnStore.list} are
- * serialized through an instance-level queue, so overlapping saves cannot lose
- * records or share the temp file, and a list sees every earlier call's result.
- * The queue is per process: other windows share the file but not the queue.
+ * Calls to {@link FileCairnStore.add}, {@link FileCairnStore.list},
+ * {@link FileCairnStore.update} and {@link FileCairnStore.delete} are serialized
+ * through an instance-level queue, so operations run in call order and see
+ * earlier operations' results.
+ * The queue is per instance: other windows share the file but not the queue.
  */
 export class FileCairnStore implements CairnStore {
   /** Tail of the pending operations; each new operation runs after it settles. */
