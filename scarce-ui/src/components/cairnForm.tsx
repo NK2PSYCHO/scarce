@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * Form for adding a Cairn, rendered in the sidebar.
+ * Form for adding or editing a Cairn, rendered in the sidebar.
  */
 
 import { Controller, useForm } from 'react-hook-form';
