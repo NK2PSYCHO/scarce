@@ -4,18 +4,21 @@
  */
 
 /**
- * Severity tiers for Cairns, affecting sorting behavior and user notifications.
+ * Severity tiers for Cairns, affecting sorting behavior and, in Beta,
+ * notification behavior.
  *
  * - `normal`: Standard behavior. Added to the file's Cairn list with no special
  *   sorting or notifications.
  * - `high`: Added to the file's Cairn list and sorted above normal Cairns.
- *   Triggers a one-time-per-session toast notification when the file is opened,
- *   warning that the file contains a high-severity Cairn and displaying the
- *   counts of high and normal Cairns.
+ *   In Beta, triggers a toast notification for the active file, subject to
+ *   the notification frequency setting. The notification warns that the
+ *   active file contains a high-severity Cairn and displays the counts of
+ *   high and normal Cairns.
  * - `critical`: Added to the file's Cairn list and sorted above both high and
- *   normal Cairns. Triggers a one-time-per-session modal warning when the file
- *   is opened, warning that the file contains a critical Cairn and displaying
- *   the counts of critical, high, and normal Cairns.
+ *   normal Cairns. In Beta, triggers a modal warning for the active file,
+ *   subject to the notification frequency setting. The warning states that
+ *   the active file contains a critical Cairn and displays the counts of
+ *   critical, high, and normal Cairns.
  */
 export type CairnSeverity = 'normal' | 'high' | 'critical';
 
