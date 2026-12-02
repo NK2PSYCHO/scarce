@@ -154,7 +154,11 @@ function RepoSections({
 }) {
   const actions = useCardActions('elsewhere');
   if (groups.length === 0) {
-    return <EmptyHint>No cairns yet. Select some code and run &quot;Add as Cairn&quot;.</EmptyHint>;
+    return (
+      <EmptyHint>
+        No cairns yet. Open a folder, select some code and run &quot;Add as Cairn&quot;.
+      </EmptyHint>
+    );
   }
   return (
     <>

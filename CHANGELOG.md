@@ -9,6 +9,8 @@ change without notice.
 
 ## [Unreleased]
 
+## [0.0.1] - 2026-12-02
+
 ### Added
 
 - Add as Cairn: capture selected code, file path (relative to a chosen root), and line range
@@ -29,5 +31,7 @@ change without notice.
 - Refresh the sidebar when the window regains focus, so changes from another window appear.
 - Preserve a corrupt `cairns.json` and show a red sidebar error instead of overwriting the file.
 - Manual test plan (`docs/MANUAL_TESTING.md`) and architecture notes.
+- Extension icon.
 
-[Unreleased]: https://github.com/NK2PSYCHO/scarce/compare/HEAD
+[Unreleased]: https://github.com/NK2PSYCHO/scarce/compare/v0.0.1...HEAD
+[0.0.1]: https://github.com/NK2PSYCHO/scarce/releases/tag/v0.0.1

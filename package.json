@@ -2,6 +2,7 @@
   "name": "scarce",
   "publisher": "nk2psycho",
   "displayName": "scarce",
+  "icon": "resources/icon.png",
   "description": "Context-based to-do and notes for VS Code: attach comments (cairns) to code snippets.",
   "license": "MIT",
   "repository": {

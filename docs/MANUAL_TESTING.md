@@ -13,9 +13,9 @@ and behaviour across VS Code windows.
 4. Follow each test's steps exactly. Report failures as
    "fails MT-05 step 3" with the observed result.
 
-**Reset between runs:** run `Developer: Open Extension Logs Folder`, or delete
-`cairns.json` from the extension's global storage folder (the Extension Host
-profile directory under `globalStorage/nk2psycho.scarce/`).
+**Reset between runs:** close the Extension Development Host, delete `cairns.json`
+from the extension's global storage folder (`globalStorage/nk2psycho.scarce/` inside
+the Extension Development Host's user data directory), then press **F5** again.
 
 After a release candidate passes, update every "Last verified" line.
 
@@ -59,7 +59,7 @@ Steps:
 3. Click Save.
 
 Expected: the form closes, the previous scope is restored, and the new cairn
-appears in that scope with its file, "Lines 3-5", High badge, comment, and
+appears in that scope with its file, "Lines 3–5", High badge, comment, and
 snippet.
 Last verified: not yet verified
 
