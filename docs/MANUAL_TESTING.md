@@ -445,3 +445,17 @@ Expected: record the observed result, including the focused window and final
 file/line selection. Do not assume a particular existing-window reuse or
 new-window behaviour; this test documents the result for the known limitation.
 Last verified: not yet verified
+
+### MT-31: Navigate to a file that has shrunk (Alpha)
+
+Preconditions: a file has at least 10 lines and contains a saved cairn whose
+recorded range is lines 8-10.
+Steps:
+
+1. Remove all lines after line 4 from the file and save it.
+2. In the Scarce sidebar, click the cairn card outside its snippet area.
+
+Expected: the file opens without an error and the selection is clamped to the
+last remaining line (line 4). The cairn remains stored with its original
+recorded line range; navigation does not rewrite it.
+Last verified: not yet verified
